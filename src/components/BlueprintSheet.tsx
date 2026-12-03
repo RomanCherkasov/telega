@@ -185,6 +185,7 @@ export const BlueprintSheet: React.FC<BlueprintSheetProps> = ({ calc, svgRef }) 
       ref={svgRef}
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 1600 1080"
+      data-mm-per-unit={1 / s}
       className="w-full h-auto bg-white select-none"
     >
       {/* Background & Outer border */}
@@ -457,6 +458,7 @@ export const BlueprintSheet: React.FC<BlueprintSheetProps> = ({ calc, svgRef }) 
         x={lx(input.screenDepthMm)}
         y={ly(input.screenBottomMm + input.screenHeightMm)}
         width={Math.max(4, input.screenDepthMm * s)}
+        data-dxf-width={input.screenDepthMm * s}
         height={input.screenHeightMm * s}
         fill="#f1f5f9"
         stroke="#0f172a"
@@ -644,6 +646,7 @@ export const BlueprintSheet: React.FC<BlueprintSheetProps> = ({ calc, svgRef }) 
         y={tz(input.screenDepthMm)}
         width={input.screenWidthMm * s}
         height={Math.max(4, input.screenDepthMm * s)}
+        data-dxf-height={input.screenDepthMm * s}
         fill="#cbd5e1"
         fillOpacity="0.65"
         stroke="#0f172a"

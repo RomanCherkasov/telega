@@ -6,6 +6,7 @@ import { Cart3DView } from './components/Cart3DView';
 import { Sidebar } from './components/Sidebar';
 import { StatusBar } from './components/StatusBar';
 import { calculateCart } from './engine/autosize';
+import { exportBlueprintToDxf } from './engine/blueprintDxf';
 import { downloadTextFile } from './engine/exporter';
 import { CART_PRESETS, DEFAULT_INPUT } from './engine/presets';
 import { CartInput } from './engine/types';
@@ -42,6 +43,16 @@ export function App() {
       `chertezh-${input.screenWidthMm}x${input.screenHeightMm}.svg`,
       source,
       'image/svg+xml;charset=utf-8',
+    );
+  };
+
+  const handleDownloadDxf = () => {
+    const svg = exportSvgRef.current;
+    if (!svg) return;
+    downloadTextFile(
+      `chertezh-${input.screenWidthMm}x${input.screenHeightMm}.dxf`,
+      exportBlueprintToDxf(svg),
+      'application/dxf',
     );
   };
 
@@ -91,6 +102,15 @@ export function App() {
           >
             <Download className="w-3.5 h-3.5 text-sky-600" />
             SVG чертёж
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadDxf}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Download className="w-3.5 h-3.5 text-sky-600" />
+            DXF чертёж
           </button>
 
           <button
@@ -180,7 +200,7 @@ export function App() {
         </main>
       </div>
 
-      {/* Dedicated 2-sheet print layout (and permanent SVG export source) */}
+      {/* Dedicated 2-sheet print layout (and permanent drawing export source) */}
       <div className="hidden print:block">
         <div className="print-page">
           <BlueprintSheet calc={calc} svgRef={exportSvgRef} />
