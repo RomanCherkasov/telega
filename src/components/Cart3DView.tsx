@@ -11,6 +11,39 @@ interface Cart3DViewProps {
 
 type CameraPreset = 'iso' | 'front' | 'left' | 'top' | 'rear';
 
+interface SceneContext {
+  camera: THREE.PerspectiveCamera;
+  controls: OrbitControls;
+  model: THREE.Group;
+  framing: { center: THREE.Vector3; span: number } | null;
+}
+
+function setCameraPreset({ camera, controls, framing }: SceneContext, preset: CameraPreset) {
+  if (!framing) return;
+  const { center, span } = framing;
+  const dist = span * 1.65;
+
+  switch (preset) {
+    case 'iso':
+      camera.position.set(center.x - dist * 0.72, center.y + dist * 0.48, center.z + dist * 0.72);
+      break;
+    case 'front':
+      camera.position.set(center.x, center.y, center.z + dist);
+      break;
+    case 'left':
+      camera.position.set(center.x - dist, center.y, center.z);
+      break;
+    case 'top':
+      camera.position.set(center.x, center.y + dist * 1.15, center.z + 0.01);
+      break;
+    case 'rear':
+      camera.position.set(center.x, center.y + 0.2, center.z - dist);
+      break;
+  }
+  controls.target.copy(center);
+  controls.update();
+}
+
 function toThree(x: number, y: number, z: number): THREE.Vector3 {
   return new THREE.Vector3(x / 1000, y / 1000, -z / 1000);
 }
@@ -166,44 +199,12 @@ function addLevelingFootMesh(parent: THREE.Group, xMm: number, zMm: number, topY
 
 export const Cart3DView: React.FC<Cart3DViewProps> = ({ calc }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const sceneCtxRef = useRef<{
-    camera: THREE.PerspectiveCamera;
-    controls: OrbitControls;
-    center: THREE.Vector3;
-    span: number;
-  } | null>(null);
+  const sceneCtxRef = useRef<SceneContext | null>(null);
 
   const [showCounterweight, setShowCounterweight] = useState(true);
   const [showStability, setShowStability] = useState(true);
   const [showLoads, setShowLoads] = useState(true);
   const [showGlass, setShowGlass] = useState(true);
-
-  const setCameraPreset = (preset: CameraPreset) => {
-    const ctx = sceneCtxRef.current;
-    if (!ctx) return;
-    const { camera, controls, center, span } = ctx;
-    const dist = span * 1.65;
-
-    switch (preset) {
-      case 'iso':
-        camera.position.set(center.x - dist * 0.72, center.y + dist * 0.48, center.z + dist * 0.72);
-        break;
-      case 'front':
-        camera.position.set(center.x, center.y, center.z + dist);
-        break;
-      case 'left':
-        camera.position.set(center.x - dist, center.y, center.z);
-        break;
-      case 'top':
-        camera.position.set(center.x, center.y + dist * 1.15, center.z + 0.01);
-        break;
-      case 'rear':
-        camera.position.set(center.x, center.y + 0.2, center.z - dist);
-        break;
-    }
-    controls.target.copy(center);
-    controls.update();
-  };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -221,7 +222,6 @@ export const Cart3DView: React.FC<Cart3DViewProps> = ({ calc }) => {
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -244,10 +244,50 @@ export const Cart3DView: React.FC<Cart3DViewProps> = ({ calc }) => {
     dirLight.shadow.camera.bottom = -4;
     scene.add(dirLight);
 
+    const model = new THREE.Group();
+    scene.add(model);
+    sceneCtxRef.current = { camera, controls, model, framing: null };
+
+    let animId = requestAnimationFrame(animate);
+    function animate() {
+      controls.update();
+      renderer.render(scene, camera);
+      animId = requestAnimationFrame(animate);
+    }
+
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = entry.contentRect.width;
+        const h = entry.contentRect.height;
+        if (w > 10 && h > 10) {
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+        }
+      }
+    });
+    ro.observe(container);
+
+    return () => {
+      sceneCtxRef.current = null;
+      cancelAnimationFrame(animId);
+      ro.disconnect();
+      controls.dispose();
+      dirLight.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    const ctx = sceneCtxRef.current;
+    if (!ctx) return;
+    const { model } = ctx;
+
     // Floor & grid
     const floorSize = Math.max(8, Math.ceil(Math.max(calc.geometry.totalWidthMm, calc.geometry.totalDepthMm) / 1000) * 2.5);
     const grid = new THREE.GridHelper(floorSize, Math.round(floorSize * 2), 0x94a3b8, 0xdbeafe);
-    scene.add(grid);
+    model.add(grid);
 
     const floorMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(floorSize, floorSize),
@@ -255,11 +295,11 @@ export const Cart3DView: React.FC<Cart3DViewProps> = ({ calc }) => {
     );
     floorMesh.rotation.x = -Math.PI / 2;
     floorMesh.receiveShadow = true;
-    scene.add(floorMesh);
+    model.add(floorMesh);
 
     // Cart group
     const cartGroup = new THREE.Group();
-    scene.add(cartGroup);
+    model.add(cartGroup);
 
     const { input, geometry, rolling, operating } = calc;
 
@@ -476,7 +516,8 @@ export const Cart3DView: React.FC<Cart3DViewProps> = ({ calc }) => {
       cartGroup.add(glassMesh);
     }
 
-    // Set initial camera framing
+    // Refresh the framing for explicit presets without moving the current view.
+    const needsInitialView = ctx.framing === null;
     const center = toThree(
       0,
       geometry.totalHeightMm * 0.45,
@@ -487,40 +528,13 @@ export const Cart3DView: React.FC<Cart3DViewProps> = ({ calc }) => {
       geometry.totalDepthMm / 1000,
       geometry.totalHeightMm / 1000,
     );
-    sceneCtxRef.current = { camera, controls, center, span };
-    const dist = span * 1.65;
-    camera.position.set(center.x - dist * 0.72, center.y + dist * 0.48, center.z + dist * 0.72);
-    controls.target.copy(center);
-    controls.update();
-
-    let animId = 0;
-    const animate = () => {
-      animId = requestAnimationFrame(animate);
-      controls.update();
-      renderer.render(scene, camera);
-    };
-    animate();
-
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const w = entry.contentRect.width;
-        const h = entry.contentRect.height;
-        if (w > 10 && h > 10) {
-          camera.aspect = w / h;
-          camera.updateProjectionMatrix();
-          renderer.setSize(w, h);
-        }
-      }
-    });
-    ro.observe(container);
+    ctx.framing = { center, span };
+    if (needsInitialView) setCameraPreset(ctx, 'iso');
 
     return () => {
-      cancelAnimationFrame(animId);
-      ro.disconnect();
-      controls.dispose();
       ledTexture.dispose();
-      scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+      model.traverse((obj) => {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.Line) {
           obj.geometry.dispose();
           if (Array.isArray(obj.material)) {
             obj.material.forEach((m) => m.dispose());
@@ -529,7 +543,7 @@ export const Cart3DView: React.FC<Cart3DViewProps> = ({ calc }) => {
           }
         }
       });
-      renderer.dispose();
+      model.clear();
     };
   }, [calc, showCounterweight, showStability, showLoads, showGlass]);
 
@@ -632,7 +646,10 @@ export const Cart3DView: React.FC<Cart3DViewProps> = ({ calc }) => {
           <button
             key={id}
             type="button"
-            onClick={() => setCameraPreset(id)}
+            onClick={() => {
+              const ctx = sceneCtxRef.current;
+              if (ctx) setCameraPreset(ctx, id);
+            }}
             className="px-2.5 py-1 rounded text-xs text-slate-700 hover:bg-slate-100 font-medium"
           >
             {label}
