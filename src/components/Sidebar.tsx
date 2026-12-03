@@ -38,13 +38,15 @@ function Section({ title, icon, defaultOpen = true, children }: SectionProps) {
 
 interface NumFieldProps {
   label: string;
-  value: number;
+  value: number | null;
   unit?: string;
   min?: number;
   max?: number;
   step?: number;
   disabled?: boolean;
+  placeholder?: string;
   onChange: (v: number) => void;
+  onClear?: () => void;
 }
 
 function NumField({
@@ -55,8 +57,12 @@ function NumField({
   max,
   step = 10,
   disabled,
+  placeholder,
   onChange,
+  onClear,
 }: NumFieldProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+
   return (
     <label className="block">
       <div className="flex items-center justify-between text-xs text-slate-600 mb-1">
@@ -65,14 +71,32 @@ function NumField({
       </div>
       <input
         type="number"
-        value={Number.isFinite(value) ? value : 0}
+        value={draft ?? value ?? ''}
         min={min}
         max={max}
         step={step}
         disabled={disabled}
-        onChange={(e) => {
-          const parsed = parseFloat(e.target.value);
-          if (!Number.isNaN(parsed)) onChange(parsed);
+        placeholder={placeholder}
+        onChange={(e) => setDraft(e.currentTarget.value)}
+        onBlur={(e) => {
+          const field = e.currentTarget;
+          setDraft(null);
+          if (field.validity.badInput) {
+            // Clear incomplete native input (such as a lone minus), even when .value is already empty.
+            field.value = String(value ?? '');
+            return;
+          }
+          if (field.value === '') {
+            if (value !== null) onClear?.();
+          } else if (Number.isFinite(field.valueAsNumber) && field.valueAsNumber !== value) {
+            onChange(field.valueAsNumber);
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
         }}
         className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm font-mono tabular-nums text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500 disabled:bg-slate-100 disabled:text-slate-500"
       />
@@ -441,22 +465,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ input, calc, onChange }) => {
                 step={25}
                 onChange={(v) => update('manualCwZMm', v)}
               />
-              <label className="block">
-                <div className="flex items-center justify-between text-xs text-slate-600 mb-1">
-                  <span>Балласт вручную</span>
-                  <span className="text-slate-400 font-mono text-[11px]">кг</span>
-                </div>
-                <input
-                  type="number"
-                  placeholder="Авто"
-                  value={input.manualCwMassKg ?? ''}
-                  onChange={(e) => {
-                    const val = e.target.value.trim();
-                    update('manualCwMassKg', val === '' ? null : Math.max(0, parseFloat(val) || 0));
-                  }}
-                  className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm font-mono text-slate-900 bg-white"
-                />
-              </label>
+              <NumField
+                label="Балласт вручную"
+                unit="кг"
+                value={input.manualCwMassKg}
+                min={0}
+                step={1}
+                placeholder="Авто"
+                onChange={(v) => update('manualCwMassKg', Math.max(0, v))}
+                onClear={() => update('manualCwMassKg', null)}
+              />
             </div>
           </div>
         )}
